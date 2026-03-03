@@ -1,0 +1,620 @@
+"""
+Book de Defeitos Straumann - Versão com imagens da pasta de rede
+Serve imagens diretamente de O:\\SPCXW01\\BOOK DE DEFEITOS\\imagens\\
+"""
+
+from http.server import HTTPServer, SimpleHTTPRequestHandler
+import webbrowser
+import os
+import urllib.parse
+
+# ===========================
+#   PASTA BASE DAS IMAGENS
+# ===========================
+IMAGES_BASE_PATH = r"O:\SPCXW01\BOOK DE DEFEITOS"
+
+HTML_CONTENT = r"""<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Book de Defeitos Straumann</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background: linear-gradient(135deg, #1a1a1a 0%, #2d2d2d 100%);
+            min-height: 100vh;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            padding: 20px;
+        }
+
+        .chat-container {
+            width: 100%;
+            max-width: 1100px;
+            min-height: 90vh;
+            background: white;
+            border-radius: 20px;
+            box-shadow: 0 20px 60px rgba(0,0,0,0.5);
+            display: flex;
+            flex-direction: column;
+            overflow: hidden;
+            border: 3px solid #22c55e;
+        }
+
+        .chat-header {
+            background: #ffffff;
+            padding: 25px 35px 36px 35px;
+            display: flex;
+            align-items: center;
+            gap: 25px;
+            border-bottom: 4px solid #22c55e;
+            position: relative;
+        }
+
+        .logo-fixed { display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
+        .logo-img-fixed { width: 280px; height: auto; object-fit: contain; }
+
+        .title-block {
+            flex: 1; display: flex; flex-direction: column;
+            align-items: center; justify-content: center; text-align: center;
+        }
+        .title-block h1 { font-size: 32px; color: #16a34a; text-transform: uppercase; font-weight: 800; }
+        .title-block p  { font-size: 15px; color: #14532d; margin-top: 6px; }
+
+        .signature {
+            position: absolute; bottom: 8px; right: 20px;
+            font-size: 11px; color: #9ca3af; font-style: italic;
+            font-weight: 700; letter-spacing: 0.4px;
+        }
+
+        .chat-messages {
+            flex: 1; padding: 25px; overflow-y: auto; background: #f9fafb;
+        }
+
+        .message { margin-bottom: 20px; display: flex; align-items: flex-start; }
+        .message.bot  { justify-content: flex-start; }
+        .message.user { justify-content: flex-end; }
+
+        .robot-avatar {
+            width: 60px; height: 60px; margin-right: 10px;
+            animation: robotFloat 3s ease-in-out infinite;
+            filter: drop-shadow(0 6px 12px rgba(34,197,94,0.3));
+            flex-shrink: 0;
+        }
+        @keyframes robotFloat {
+            0%,100% { transform: translateY(0px);  filter: drop-shadow(0 6px 12px rgba(34,197,94,0.3)); }
+            50%      { transform: translateY(-8px); filter: drop-shadow(0 14px 18px rgba(34,197,94,0.5)); }
+        }
+
+        .message-content { max-width: 85%; padding: 16px 20px; border-radius: 16px; }
+        .message.bot  .message-content { background: white; border: 2px solid #22c55e; }
+        .message.user .message-content { background: linear-gradient(135deg, #22c55e 0%, #16a34a 100%); color: white; }
+
+        .options-container { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 12px; margin-top: 15px; }
+        .options-container.grid-4 { grid-template-columns: repeat(4, 1fr); }
+        .options-container.grid-3 { grid-template-columns: repeat(3, 1fr); }
+
+        .option-button {
+            padding: 14px 16px;
+            background: linear-gradient(135deg, #22c55e 0%, #16a34a 100%);
+            color: white; border-radius: 10px; cursor: pointer;
+            border: none; font-weight: 700; font-size: 13px;
+            transition: opacity 0.2s;
+        }
+        .option-button:hover { opacity: 0.85; }
+        .defect-button { background: white; color: #16a34a; border: 2px solid #22c55e; }
+
+        /* ── GRID DE IMAGENS ── */
+        .image-comparison { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 15px; margin-top: 20px; }
+
+        .image-label { padding: 8px; border-radius: 8px; text-align: center; font-weight: 700; font-size: 13px; }
+        .image-label.conforme    { background: #22c55e; color: white; }
+        .image-label.alerta      { background: #fbbf24; }
+        .image-label.nao-conforme{ background: #1f2937; color: white; }
+
+        .image-slot { display: flex; flex-direction: column; gap: 6px; }
+
+        .defect-image {
+            width: 100%; height: 240px; object-fit: contain;
+            border: 2px solid #e5e7eb; border-radius: 10px;
+            background: white; cursor: zoom-in;
+            transition: transform 0.2s, box-shadow 0.2s;
+        }
+        .defect-image:hover { transform: scale(1.02); box-shadow: 0 8px 24px rgba(0,0,0,0.15); border-color: #22c55e; }
+
+        /* miniaturas extras (Nao Conforme 2, 3...) */
+        .thumb-row { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 4px; }
+        .defect-thumb {
+            flex: 1; min-width: 60px; height: 70px; object-fit: contain;
+            border: 1px solid #e5e7eb; border-radius: 6px;
+            background: white; cursor: zoom-in; transition: transform 0.2s;
+        }
+        .defect-thumb:hover { transform: scale(1.05); border-color: #22c55e; }
+
+        /* placeholder quando imagem não existe */
+        .img-placeholder {
+            width: 100%; height: 240px;
+            display: flex; flex-direction: column;
+            align-items: center; justify-content: center;
+            background: #f3f4f6; border: 2px dashed #d1d5db;
+            border-radius: 10px; color: #9ca3af; font-size: 13px; gap: 8px;
+        }
+        .img-placeholder span { font-size: 32px; }
+
+        /* LIGHTBOX */
+        .lightbox-overlay {
+            display: none; position: fixed; inset: 0;
+            background: rgba(0,0,0,0.92); z-index: 9999;
+            justify-content: center; align-items: center;
+            flex-direction: column; cursor: zoom-out;
+        }
+        .lightbox-overlay.active { display: flex; }
+        .lightbox-img {
+            max-width: 90vw; max-height: 85vh; object-fit: contain;
+            border-radius: 10px; box-shadow: 0 0 60px rgba(34,197,94,0.3);
+            animation: zoomIn 0.2s ease;
+        }
+        @keyframes zoomIn { from { transform: scale(0.85); opacity: 0; } to { transform: scale(1); opacity: 1; } }
+        .lightbox-label { margin-top: 16px; color: white; font-size: 16px; font-weight: 700; letter-spacing: 1px; }
+        .lightbox-close { position: absolute; top: 20px; right: 28px; color: white; font-size: 36px; cursor: pointer; line-height: 1; opacity: 0.8; }
+        .lightbox-close:hover { opacity: 1; color: #22c55e; }
+    </style>
+</head>
+<body>
+<div class="chat-container">
+
+    <!-- CABEÇALHO -->
+    <div class="chat-header">
+        <div class="logo-fixed">
+            <img src="data:image/png;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/4gHYSUNDX1BST0ZJTEUAAQEAAAHIAAAAAAQwAABtbnRyUkdCIFhZWiAH4AABAAEAAAAAAABhY3NwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQAA9tYAAQAAAADTLQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAlkZXNjAAAA8AAAACRyWFlaAAABFAAAABRnWFlaAAABKAAAABRiWFlaAAABPAAAABR3dHB0AAABUAAAABRyVFJDAAABZAAAAChnVFJDAAABZAAAAChiVFJDAAABZAAAAChjcHJ0AAABjAAAADxtbHVjAAAAAAAAAAEAAAAMZW5VUwAAAAgAAAAcAHMAUgBHAEJYWVogAAAAAAAAb6IAADj1AAADkFhZWiAAAAAAAABimQAAt4UAABjaWFlaIAAAAAAAACSgAAAPhAAAts9YWVogAAAAAAAA9tYAAQAAAADTLXBhcmEAAAAAAAQAAAACZmYAAPKnAAANWQAAE9AAAApbAAAAAAAAAABtbHVjAAAAAAAAAAEAAAAMZW5VUwAAACAAAAAcAEcAbwBvAGcAbABlACAASQBuAGMALgAgADIAMAAxADb/2wBDAAUDBAQEAwUEBAQFBQUGBwwIBwcHBw8LCwkMEQ8SEhEPERETFhwXExQaFRERGCEYGh0dHx8fExciJCIeJBweHx7/2wBDAQUFBQcGBw4ICA4eFBEUHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh7/wAARCABoAeIDASIAAhEBAxEB/8QAHQABAAIDAQEBAQAAAAAAAAAAAAcIBQYJBAIDAf/EAFoQAAEDAwIDAgYIDwwIBwEAAAECAwQABREGBwgSIRMxFCJBUWFxCTI3QlJ1gbQVFiMzNlRidpGSk6Gys9EXNDhDU1VXY3JzdJQ1gqKxwcPE0xgkJ0RWZIWV/8QAGwEBAAIDAQEAAAAAAAAAAAAAAAECAwQGBQf/xAArEQEAAgEDBAECBQUAAAAAAAAAAQIRAwQhBRIxQVEioQYTYdHwUnGBkcH/2gAMAwEAAhEDEQA/AJdC7i3Ra+E1xr15ZIB9+S33dfXtK9FnL959clvu6aUl/wCQh/mj6Fcyqjmb2lmi3l+8uuS33dPaWaLeX7y65Lfd10yqIOaPaV6LOX7z65Lfd1T2lmi3l+8uuS33ddMAqpQczjuK9FnL959clvu6e0r0Wcv3n1yW+7rphUIQc0e0r0Wcv3n1yW+7qntLNFvL95dclvu66YVRwIOZx3Feizl+8+uS33dPaV6LOX7z65Lfd10uUHCg5o9pXos5fvPrkt93XS/lThQc0HuK9FnL959clvu6e0r0Wcv3n1yW+7rpgqh4EHNB7izRby/eXXJb7uqe0s0W8v3l1yW+7rpdfQQczDuLNFvL95dclvu6r7SzRbn8P3l1yW+7rpdfSrmYdxZot5fvLrkt93VfaV6LOX7z65Lfd10wqcKDmj2leizl+8+uS33dPaWaLeX7y65Lfd10uUHCg5o9pXos5fvPrkt93XS5VUHM/tLNFufw/eXXJb7untK9FnL959clvu66X8qr5EHM/tK9FnL959clvu6e0s0W5/D95dclvu66XCFBzR7SvRZy/efXJb7uqe0s0W8v3l1yW+7rpdfQQczDuLNFvL95dclvu6r7SzRbn8P3l1yW+7rpfCqOBBzP7SvRZy/efXJb7uqe0s0W8v3l1yW+7rpgp5MIOZ/aWaLeX7y65Lfd09pZot5fvLrkt93XTHoQIOZ/aWaLeX7y65Lfd09pZot5fvLrkt93XTBVEHNHtLNFvL95dclvu6e0s0W8v3l1yW+7rpgIg5oHcV6LOX7z65Lfd0PcWaLeX7z65Lfd10vhVbtKDmc9xZot5fvPrkt93VR3FWi4/wCnry65Lfd100AAiiuZh3FOizy1+8+uS33dSKm9yXoVlIYbHodRnyP50xU4wJ6MtC3uiDUDe5m0HCHuYsOBjjM/NE/PuuV5o3ctaDInBZboZ/1KrN/+8VboRBomP3JmhSJ7ig1CD+ZU4x+lxWPme488PxgdzFwy/wDRz4P9phXQyIOZ39xXorc4kV28mg+QTktgfPAVPaU6LOX7z65Lfd10yiDmb2lOi3l+8uuS33dU9pVot5fvLrkt93XTaIOY/aWaLeXrz65Lfd09pZos5fvLrkt93XTiKo5j9pZot5fvLrkt93VR3Feizl+8+uS33ddN4HEFTVHEg5k9pZot5fvLrkt93T2lmi3l+8uuS33ddNag9KqAAg5l9pVou5evPrkt93VfaVaLuX7y65Lfd100iiuZD3Fei4f6evLrkt93Xz7S3Rby9eXXJb7uunUIB4UHMg7izRZy/efXJb7uqe0s0W8v3l1yW+7rpgjBwiqOaPaV6LMfh+8+uS33dB3Feizl+8+uS33ddLIg5p9pXos5fvPrkt93T2leizl+8+uS33ddLIg5p9pXos5fvPrkt93VPaWaLeX7y65Lfd10uiDmj2lmi3l+8uuS33dPaWaLeX7y65Lfd10uiDmk9xZot5fvPrkt93T2leizl+8+uS33ddL8CeVBzR7SvRZy/efXJb7uh7izRby/efXJb7uul/KmEHNHtK9FnL959clvu6e0s0W5/D95dclvu66XVfIg5nPcWaLeX7z65Lfd09pXos5fvPrkt93XSyqEHNHtLNFufw/efXJb7uh7izRby/efXJb7uul8oEHNA7izRby/eXXJb7untK9FnL959clvu66X8qZQc0HuLNFvL959clvu6p7SzRby/eXXJb7uumEQc0DuK9FnL959clvu6e0r0Wcv3n1yW+7rpfyIEHNA7izRby/eXXJb7untK9FnL959clvu66XCeVBzQO4s0W8v3n1yW+7p7SvRZy/efXJb7uumFQIOaPaV6LOX7z65Lfd09pXos5fvPrkt93XTCpwIOZ/aWaLeX7y65Lfd09pZot5fvLrkt93XTHAiDmg9xZot5fvLrkt93VPaWaLeX7y65Lfd10xwKiDmj2lmi3l+8uuS33dV9pXos5fvPrkt93XS6FBzR7SvRZy/efXJb7uh7ivRZy/efXJb7uukZyblpKXdMzceFAgt91EiPDWj4yV4Ja5Lfmo7ZeXrdOjRXnDGMmWOc4+gAoOffaWaLOX7z65Lfd0HcWaLeX7y65Lfd10sqhBzR7SzRbn8P3n1yW+7p7SvRZy/efXJb7uul3ODWlxOABkkrzyk9JzcoJuUmYMeXOcRYbw5pwSDtGzYQUHOHtK9FnL959clvu6p7SzRby/eXXJb7uukpCclZ+VZNSUxCmJeIMsiwnhzXD0EcKvoPiX/AJCH+aPoX2rcv73h/mj6FcCqKFAECZRVdiptThTKAMocplMogFVCqIHxKqomUDyoUQoHxp5U4UQV2KgREAoNiIgoqhURBUoiogqiJ6UAbFXYqIgHCIqIK+RERA2KqoUygISmVRBU8CoiIKhCielFV8iqzgXzlfTThQfSIiiiIiAiIgIiICIiAiIgIiICIiAiIgIiICIiAiKhcB5Qgqi+S8fGvkxDwAYQVcRlUVFVZIoqhUVcoiiqhRA8qqvlVygIFREFSgThRA2IShVEFfIg4E8iogr8SIqIK7FVfKqgFUVQiAgVFVBVUTKIAQoEJQB6U2KiqEFcoFRMoAQ8CZTKCMXXN3rAnobbbpNLnJYsy98zNOhuDs8AAadmF6rRmLnmIEZ1zU+RkoocNybKx3RQR5SctGFnUQUVQEVQg1f3TXefsYltQMMSbqlJCY3Q+JuffEPW1vRjOVrC/ZTRBAnLSiWE23m1Xw/Kh5p7m7rufja3B5M4XS1RkJKoyrpWflYM1Ad7qHGYHtPxg7Fj5W1LYlI7I8rb1KgRYZyx8OUY1zTxggKKzCHCYwgVHzE1TCcH41SDrZ4MLki6401J1645awpitex0Zpu+F8nDBEGISd2EtkgkYxrao2HOF1yQCCCMg8K8knS6dJyTpKVkoEGWcXOdCZDAaS4kuyPSSVBjNHsK3INm0uFaToDqI2Xb3oYJy0sxsPx8azxXnpkhJUyShSVPlYUrLQhqw4UJoa1o4gAvRhVFiA6IITMQSRqjbkcS+y+L5h3rBXJb3vD/ADB9CuLFYW4es/Oswsx6eFfeqFVEVTVCaoVUQU1QmqFVEFNUelR2+rztmyafCnbkqQk2R3lkFghuiPiOAJwGtBONnCcAEjJGQteaUO6At21pyeo1FlYlZq0uA3dGub3oyIeFrng6xLfKAOHxcgg45OuOuVe46tFq1cqEefnYux0WK7JA8jQBsa0ZOGgADiWjExojVD4nKHLOHo/7ML91XlDvDRrdcve9qwrjlZWLKy0xGisgw4pBeGseWguxsycZwM4zjJxkybVHpWru5W/ErSf6aY/bPW0ltpmZpiZfT0SucTAorq2zESpqhNUelVRZOhTVCaoVUQU1Qqag9K+kQU1QmqPSqogpqj0pqhVRBTVHpVNQelfSIKaoTVCqiD51B6VXVHpVUQU1R6U1R6VVEFNUJqhVRBTVHpTVHpVUQU1R6U1R6VVEHzqD0pqj0r6RBTVHpVNQelfSIKaoTVHpVUQU1fSQmr6T86qiCmr/AKzvnTV/1nfOqogpq+k/Omr6T86qiCmPSUx6T86qiCmPSUx6Sqogpq/6xVuI6I12GtLhjhyFdRBY3WN5k/OE3SP5k+sFfRBY3SP5k+sE3SP5k/OFfRBY3SP5l3zhN0jeZd6wV9EFjdI/mD6wTdI3mXesFfRBY143mXesFTWjeZd6wXoRB5taL5h3rBV1ovmD6wXoRW6WebWieYd6wTWieSAfWC9KJcs84dF8wfWCrrxfMH1gr6JdXn1ovmHesE14vmHesF6EUHn1ovmHesE1ovmHesF6EQecOi+YPrBVL4p/+g71gr6JceeOiZ/kXesFXXieYd6wV9FbpZY14vmHesE14nmHesFfRQssa8XzDvWCoXxPMO9YL0IrdVjXi+Yd6wTC+L5h3rBehEuLGvF8w71gmvE8w71gr6IlnnLoh/8AoO9YJrRfMO9YL0IoWecPi+Yd6wQvi+Yd6wXoRVXnL4vmHesEDonmXesF6ES485fE8w71gmvE8w71gvQiXSyxrxfMO9YJrxfMO9YK+iFnn1ovmHesFXXi+Yd6wV9EFjXieYd6wQvieZd84V9EuWefXieYd6wQvieYd6wXoRLlljXieYd6wTXieZd6wV9FFWNeJ5h3rBU14p/+g71gvQiCxrRcfyDvWCoHxPMu9YL0IiWWNeL5h3rBNeL5h3rBX0RVuW97w/zB9CuK3Le94f5g+hXEIEREB" class="logo-img-fixed">
+        </div>
+        <div class="title-block">
+            <h1>📋 BOOK DE DEFEITOS STRAUMANN</h1>
+            <p>Sistema de Consulta de Qualidade</p>
+        </div>
+        <div class="signature">By: Ronnie Corá / Daniel Bello</div>
+    </div>
+
+    <div class="chat-messages" id="chatMessages"></div>
+</div>
+
+<!-- LIGHTBOX -->
+<div class="lightbox-overlay" id="lightboxOverlay" onclick="closeLightbox()">
+    <span class="lightbox-close" onclick="closeLightbox()">✕</span>
+    <img class="lightbox-img" id="lightboxImg" src="" alt="">
+    <div class="lightbox-label" id="lightboxLabel"></div>
+</div>
+
+<script>
+// ══════════════════════════════════════════════════════
+//  ROBÔ SVG
+// ══════════════════════════════════════════════════════
+const robotSVG = `
+    <svg class="robot-avatar" viewBox="0 0 120 140">
+      <line x1="60" y1="10" x2="60" y2="3" stroke="#000" stroke-width="2.5"/>
+      <path d="M55,0 Q55,-3 60,0 Q65,-3 65,0 Q65,5 60,8 Q55,5 55,0Z" fill="#22c55e" stroke="#000" stroke-width="1"/>
+      <circle cx="60" cy="38" r="30" fill="white" stroke="#000" stroke-width="2.5"/>
+      <circle cx="38" cy="46" r="8" fill="#ffb3b3" opacity="0.5"/>
+      <circle cx="82" cy="46" r="8" fill="#ffb3b3" opacity="0.5"/>
+      <circle cx="48" cy="34" r="11" fill="white" stroke="#000" stroke-width="1.5"/>
+      <circle cx="72" cy="34" r="11" fill="white" stroke="#000" stroke-width="1.5"/>
+      <circle cx="50" cy="35" r="7" fill="#22c55e"/>
+      <circle cx="74" cy="35" r="7" fill="#22c55e"/>
+      <circle cx="52" cy="33" r="3" fill="white"/>
+      <circle cx="76" cy="33" r="3" fill="white"/>
+      <path d="M44,52 Q60,64 76,52" fill="none" stroke="#000" stroke-width="2.5" stroke-linecap="round"/>
+      <rect x="52" y="66" width="16" height="10" rx="4" fill="#e0e0e0" stroke="#000" stroke-width="1"/>
+      <path d="M20,82 Q20,76 32,74 L44,70 Q52,78 60,78 Q68,78 76,70 L88,74 Q100,76 100,82 L100,130 Q100,134 96,134 L24,134 Q20,134 20,130Z" fill="#22c55e" stroke="#000" stroke-width="1.5"/>
+      <path d="M44,70 Q52,82 60,82 Q68,82 76,70" fill="none" stroke="#000" stroke-width="2" stroke-linecap="round"/>
+      <rect x="62" y="90" width="20" height="16" rx="3" fill="#16a34a" stroke="#000" stroke-width="1" opacity="0.8"/>
+      <rect x="2" y="76" width="16" height="36" rx="8" fill="#22c55e" stroke="#000" stroke-width="1.5"/>
+      <rect x="102" y="76" width="16" height="36" rx="8" fill="#22c55e" stroke="#000" stroke-width="1.5"/>
+      <circle cx="10" cy="116" r="8" fill="white" stroke="#000" stroke-width="1.5"/>
+      <circle cx="110" cy="116" r="8" fill="white" stroke="#000" stroke-width="1.5"/>
+    </svg>`;
+
+// ══════════════════════════════════════════════════════
+//  ITENS E DEFEITOS
+// ══════════════════════════════════════════════════════
+const items = {
+    '304908': {
+        name: 'Item 304908',
+        defects: [
+            'ACABAMENTO DAS FACES',
+            'ALINHAMENTO',
+            'AMASSAMENTO NA ARESTA',
+            'AMASSAMENTO NAS FACES',
+            'ARESTA',
+            'CANAL',
+            'CANAL FENDA',
+            'FENDA',
+            'FUROS COVINHA',
+            'GAP',
+            'MARCA DE FERRAMENTA NO DIÂMETRO "ESPELHO"',
+            'MARCAS DE RISCOS',
+            'REBARBA NO CANAL',
+            'REBARBA NO DIÂMETRO MAIOR',
+            'REBARBA NO FRESADO ESFÉRICO',
+            'RESSALTO DEGRAU',
+            'RESSALTO NO FRESADO ESFÉRICO',
+            'USINAGEM INCOMPLETA 1° OCTÓGONO'
+        ]
+    },
+    '304910': {
+        name: 'Item 304910',
+        defects: [
+            'ACABAMENTO DAS FACES','ALINHAMENTO','AMASSAMENTO NA ARESTA',
+            'AMASSAMENTO NAS FACES','ARESTA','CANAL','CANAL FENDA','FENDA',
+            'FUROS COVINHA','GAP','MARCA DE FERRAMENTA NO DIÂMETRO "ESPELHO"',
+            'MARCAS DE RISCOS','REBARBA NO CANAL','REBARBA NO FRESADO ESFÉRICO',
+            'RESSALTO DEGRAU','RESSALTO NO FRESADO ESFÉRICO','USINAGEM INCOMPLETA 1° OCTÓGONO'
+        ]
+    },
+    '307714': {
+        name: 'Item 307714',
+        defects: [
+            'ACABAMENTO COM POROSIDADE','ACABAMENTO DAS FACES','AMASSAMENTO NAS FACES',
+            'ARESTA','BICO DE USINAGEM','CANAL','DEGRAU NA CHAVETA','GAP',
+            'MARCA DE FERRAMENTA NO DIÂMETRO EXTERNO','MARCAS E RISCOS',
+            'RAIO DE 0.1 DA CHAVETA','USINAGEM INCOMPLETA 1° OCTÓGONO','USINAGEM INCOMPLETA DA RANHURA'
+        ]
+    },
+    '314137': { name: 'Item 314137', defects: ['ACABAM Octógono','Faceamento','Covinha','Fenda','Canal','Diâmetro','Garrafinha','Degrau','Riscos e Marcas'] },
+    '314949': { name: 'Item 314949', defects: ['Aresta Octógono','Faceamento','Covinha','Fenda','Canal','Diâmetro','Garrafinha','Degrau','Riscos e Marcas'] },
+    '314650': { name: 'Item 314650', defects: ['Aresta Octógono','Faceamento','Covinha','Fenda','Canal','Diâmetro','Garrafinha','Degrau','Riscos e Marcas'] },
+    '315476': { name: 'Item 315476', defects: ['Aresta Octógono','Faceamento','Covinha','Fenda','Canal','Diâmetro','Garrafinha','Degrau','Riscos e Marcas'] },
+    '343862': { name: 'Item 343862', defects: ['Aresta Octógono','Faceamento','Covinha','Fenda','Canal','Diâmetro','Garrafinha','Degrau','Riscos e Marcas'] },
+    '355474': { name: 'Item 355474', defects: ['Aresta Octógono','Faceamento','Covinha','Fenda','Canal','Diâmetro','Garrafinha','Degrau','Riscos e Marcas'] },
+    '355478': { name: 'Item 355478', defects: ['Aresta Octógono','Faceamento','Covinha','Fenda','Canal','Diâmetro','Garrafinha','Degrau','Riscos e Marcas'] },
+    '355482': { name: 'Item 355482', defects: ['Aresta Octógono','Faceamento','Covinha','Fenda','Canal','Diâmetro','Garrafinha','Degrau','Riscos e Marcas'] },
+    '355484': { name: 'Item 355484', defects: ['Aresta Octógono','Faceamento','Covinha','Fenda','Canal','Diâmetro','Garrafinha','Degrau','Riscos e Marcas'] },
+    '355592': { name: 'Item 355592', defects: ['Aresta Octógono','Faceamento','Covinha','Fenda','Canal','Diâmetro','Garrafinha','Degrau','Riscos e Marcas'] },
+    '330810': { name: 'Item 330810', defects: ['Aresta Octógono','Faceamento','Covinha','Fenda','Canal','Diâmetro','Garrafinha','Degrau','Riscos e Marcas'] }
+};
+
+// ══════════════════════════════════════════════════════
+//  MAPEAMENTO DE IMAGENS POR ITEM / DEFEITO
+//  Base URL servida pelo servidor Python: /imagens/ITEM/
+//
+//  Estrutura de cada defeito:
+//    conforme  : arquivo(s) da peça conforme
+//    alerta    : arquivo(s) de alerta (Ajuste)
+//    nao       : arquivo(s) não conforme (pode ser array para múltiplas)
+// ══════════════════════════════════════════════════════
+const imageMap = {
+    '304908': {
+        'ACABAMENTO DAS FACES': {
+            conforme : ['imagens/304908/Acabamento das Faces - Conforme.png'],
+            alerta   : ['imagens/304908/Acabamento das Faces - Ajuste.png'],
+            nao      : ['imagens/304908/Acabamento das Faces - Não Conforme.png']
+        },
+        'ALINHAMENTO': {
+            conforme : ['imagens/304908/Alinhamento - Conforme.png'],
+            alerta   : ['imagens/304908/Alinhamento - Ajuste.png'],
+            nao      : ['imagens/304908/Alinhamento - Não Conforme.png']
+        },
+        'AMASSAMENTO NA ARESTA': {
+            conforme : ['imagens/304908/Amassamento na aresta - Conforme.png'],
+            alerta   : ['imagens/304908/Amassamento na aresta - Ajuste.png'],
+            nao      : ['imagens/304908/Amassamento na aresta - Não Conforme.png']
+        },
+        'AMASSAMENTO NAS FACES': {
+            conforme : ['imagens/304908/Amassamento nas Faces - Conforme.png'],
+            alerta   : [],
+            nao      : [
+                'imagens/304908/Amassamento nas Faces - Não Conforme 1.png',
+                'imagens/304908/Amassamento nas Faces - Não Conforme 2.png',
+                'imagens/304908/Amassamento nas Faces - Não Conforme 3.png'
+            ]
+        },
+        'ARESTA': {
+            conforme : ['imagens/304908/Aresta - Conforme.png'],
+            alerta   : ['imagens/304908/Aresta - Ajuste.png'],
+            nao      : ['imagens/304908/Aresta - Não Conforme.png']
+        },
+        'CANAL': {
+            conforme : ['imagens/304908/Canal - Conforme.png'],
+            alerta   : ['imagens/304908/Canal - Ajuste.png'],
+            nao      : ['imagens/304908/Canal - Não Conforme.png']
+        },
+        'CANAL FENDA': {
+            conforme : ['imagens/304908/Canal Fenda - Conforme.png'],
+            alerta   : ['imagens/304908/Canal Fenda - Ajuste.png'],
+            nao      : [
+                'imagens/304908/Canal Fenda - Não Conforme 1.png',
+                'imagens/304908/Canal Fenda - Não Conforme 2.png'
+            ]
+        },
+        'FENDA': {
+            conforme : ['imagens/304908/Fenda - Conforme.png'],
+            alerta   : [],
+            nao      : [
+                'imagens/304908/Fenda - Não Conforme 1.png',
+                'imagens/304908/Fenda - Não Conforme 2.png'
+            ]
+        },
+        'FUROS COVINHA': {
+            conforme : ['imagens/304908/Furos Covinha - Conforme.png'],
+            alerta   : ['imagens/304908/Furos Covinha - Ajuste.png'],
+            nao      : [
+                'imagens/304908/Furos Covinha - Não Conforme 1.png',
+                'imagens/304908/Furos Covinha - Não Conforme 2.png',
+                'imagens/304908/Furos Covinha - Não Conforme 3.png'
+            ]
+        },
+        'GAP': {
+            conforme : ['imagens/304908/GAP - Conforme.png'],
+            alerta   : ['imagens/304908/GAP - Ajuste.png'],
+            nao      : ['imagens/304908/GAP - Não Conforme.png']
+        },
+        'MARCA DE FERRAMENTA NO DIÂMETRO "ESPELHO"': {
+            conforme : ['imagens/304908/Marca de ferramenta no Diametro de 3.9 #17 Espelho - Conforme.png'],
+            alerta   : ['imagens/304908/Marca de ferramenta no Diametro de 3.9 #17 Espelho - Ajuste.png'],
+            nao      : ['imagens/304908/Marca de ferramenta no Diametro de 3.9 #17 Espelho - Não Conforme.png']
+        },
+        'MARCAS DE RISCOS': {
+            conforme : ['imagens/304908/Marcas e Riscos - Conforme.png'],
+            alerta   : [],
+            nao      : ['imagens/304908/Marcas e Riscos - Não Conforme.png']
+        },
+        'REBARBA NO CANAL': {
+            conforme : ['imagens/304908/Rebarba no Canal - Conforme.png'],
+            alerta   : [],
+            nao      : ['imagens/304908/Rebarba no Canal - Não Conforme.png']
+        },
+        'REBARBA NO DIÂMETRO MAIOR': {
+            conforme : ['imagens/304908/Rebarba no Diametro Maior - Conforme.png'],
+            alerta   : ['imagens/304908/Rebarba no Diametro Maior - Ajuste.png'],
+            nao      : ['imagens/304908/Rebarba no Diametro Maior - Não Conforme.png']
+        },
+        'REBARBA NO FRESADO ESFÉRICO': {
+            conforme : ['imagens/304908/Rebarba no Fresado Esférico - Conforme.png'],
+            alerta   : ['imagens/304908/Rebarba no Fresado Esférico - Ajuste.png'],
+            nao      : []
+        },
+        'RESSALTO DEGRAU': {
+            conforme : ['imagens/304908/Ressalto Degrau - Conforme.png'],
+            alerta   : [],
+            nao      : [
+                'imagens/304908/Ressalto Degrau - Não Conforme 1.png',
+                'imagens/304908/Ressalto Degrau - Não Conforme 2.png',
+                'imagens/304908/Ressalto Degrau - Não Conforme 3.png'
+            ]
+        },
+        'RESSALTO NO FRESADO ESFÉRICO': {
+            conforme : ['imagens/304908/Ressalto no Fresado Esferico - Conforme.png'],
+            alerta   : [],
+            nao      : ['imagens/304908/Ressalto no Fresado Esferico - Não Conforme.png']
+        },
+        'USINAGEM INCOMPLETA 1° OCTÓGONO': {
+            conforme : ['imagens/304908/Usinagem Incompleta 1° Octogono - Conforme.png'],
+            alerta   : [],
+            nao      : ['imagens/304908/Usinagem Incompleta 1° Octogono - Não Conforme.png']
+        }
+    }
+    // ── Adicione outros itens aqui seguindo o mesmo padrão ──
+};
+
+// ══════════════════════════════════════════════════════
+//  ESTADO
+// ══════════════════════════════════════════════════════
+let currentItem   = null;
+let currentDefect = null;
+
+// ══════════════════════════════════════════════════════
+//  FUNÇÕES DE CHAT
+// ══════════════════════════════════════════════════════
+function addMessage(content, isUser = false, showRobot = true) {
+    const chat = document.getElementById('chatMessages');
+    const msg  = document.createElement('div');
+    msg.className = `message ${isUser ? 'user' : 'bot'}`;
+    if (!isUser && showRobot) msg.innerHTML = robotSVG;
+    const box = document.createElement('div');
+    box.className = 'message-content';
+    box.innerHTML = content;
+    msg.appendChild(box);
+    chat.appendChild(msg);
+    chat.scrollTop = chat.scrollHeight;
+}
+
+function showWelcome() {
+    addMessage('<strong>Bem-vindo ao Book de Defeitos Straumann!</strong>');
+    setTimeout(() => {
+        addMessage('Sou seu assistente virtual. Vamos iniciar a consulta?');
+        setTimeout(showItemSelection, 900);
+    }, 900);
+}
+
+function showItemSelection() {
+    const options = Object.keys(items)
+        .map((code, i) => `<button class="option-button" onclick="selectItem('${code}')">${i+1}. ${code}</button>`)
+        .join('');
+    addMessage(`<strong>🔍 Escolha o item que deseja consultar:</strong><div class="options-container grid-4">${options}</div>`);
+}
+
+function selectItem(item) {
+    currentItem = item;
+    addMessage(item, true);
+    setTimeout(showDefectSelection, 600);
+}
+
+function showDefectSelection() {
+    const list = items[currentItem].defects;
+    const options = list.map((d, i) =>
+        `<button class="option-button defect-button" onclick="selectDefect('${d.replace(/'/g,"\\'")}')"><b>${i+1}.</b> ${d}</button>`
+    ).join('');
+    addMessage(`<strong>⚠️ Tipos de defeito — ${currentItem}</strong><br><br><div class="options-container grid-3">${options}</div>`);
+}
+
+function selectDefect(defect) {
+    currentDefect = defect;
+    addMessage(defect, true);
+    setTimeout(showImageComparison, 600);
+}
+
+// ══════════════════════════════════════════════════════
+//  RENDERIZAÇÃO DE IMAGENS
+// ══════════════════════════════════════════════════════
+function imgSlot(urls, labelClass, labelText) {
+    if (!urls || urls.length === 0) {
+        return `<div class="image-slot">
+                    <div class="image-label ${labelClass}">${labelText}</div>
+                    <div class="img-placeholder"><span>🖼️</span>Imagem não disponível</div>
+                </div>`;
+    }
+
+    const [first, ...extras] = urls;
+    const mainImg = `<img src="${first}"
+                         class="defect-image"
+                         onclick="openLightbox('${first}','${labelText}')"
+                         onerror="this.parentElement.innerHTML='<div class=\\'img-placeholder\\'><span>⚠️</span>Arquivo não encontrado</div>'"
+                         title="Clique para ampliar">`;
+
+    let thumbs = '';
+    if (extras.length > 0) {
+        thumbs = `<div class="thumb-row">` +
+            extras.map(u => `<img src="${u}" class="defect-thumb"
+                onclick="openLightbox('${u}','${labelText}')"
+                onerror="this.style.display='none'"
+                title="Clique para ampliar">`).join('') +
+            `</div>`;
+    }
+
+    return `<div class="image-slot">
+                <div class="image-label ${labelClass}">${labelText}</div>
+                ${mainImg}
+                ${thumbs}
+            </div>`;
+}
+
+function showImageComparison() {
+    const map     = (imageMap[currentItem] || {})[currentDefect] || {};
+    const conform = map.conforme || [];
+    const alerta  = map.alerta   || [];
+    const nao     = map.nao      || [];
+
+    const html = `
+        <strong>📸 Comparação Visual — ${currentDefect}</strong><br>
+        Item: <b>${currentItem}</b> | Defeito: <b>${currentDefect}</b>
+        <div class="image-comparison">
+            ${imgSlot(conform, 'conforme',     '✅ PEÇA CONFORME')}
+            ${imgSlot(alerta,  'alerta',        '⚠️ ALERTA')}
+            ${imgSlot(nao,     'nao-conforme',  '❌ NÃO CONFORME')}
+        </div>`;
+
+    addMessage(html);
+    setTimeout(showFinalOptions, 900);
+}
+
+function showFinalOptions() {
+    addMessage(`
+        <strong>Deseja realizar outra consulta?</strong><br><br>
+        <div class="options-container">
+            <button class="option-button" onclick="continueConsulting()">🔄 Nova Consulta</button>
+            <button class="option-button" onclick="finishConsulting()">✔ Finalizar</button>
+        </div>`);
+}
+
+function continueConsulting() {
+    addMessage('Nova consulta iniciada', true);
+    currentItem = currentDefect = null;
+    setTimeout(showItemSelection, 500);
+}
+
+function finishConsulting() {
+    addMessage('Obrigado por utilizar o sistema! Qualquer dúvida, volte sempre.', false, false);
+}
+
+// LIGHTBOX
+function openLightbox(src, label) {
+    document.getElementById('lightboxImg').src   = src;
+    document.getElementById('lightboxLabel').textContent = label;
+    document.getElementById('lightboxOverlay').classList.add('active');
+}
+function closeLightbox() {
+    document.getElementById('lightboxOverlay').classList.remove('active');
+}
+
+window.onload = showWelcome;
+</script>
+</body>
+</html>
+"""
+
+# ══════════════════════════════════════════════════════
+#  SERVIDOR PYTHON
+#  Serve arquivos estáticos a partir de IMAGES_BASE_PATH
+# ══════════════════════════════════════════════════════
+class MyHandler(SimpleHTTPRequestHandler):
+    def do_GET(self):
+        # Página principal
+        if self.path in ('/', '/index.html'):
+            self.send_response(200)
+            self.send_header('Content-type', 'text/html; charset=utf-8')
+            self.end_headers()
+            self.wfile.write(HTML_CONTENT.encode('utf-8'))
+            return
+
+        # Imagens: /imagens/304908/arquivo.png
+        if self.path.startswith('/imagens/'):
+            # Decodifica URL (%20 etc.)
+            rel_path = urllib.parse.unquote(self.path.lstrip('/'))
+            full_path = os.path.join(IMAGES_BASE_PATH, rel_path)
+
+            if os.path.isfile(full_path):
+                ext = os.path.splitext(full_path)[1].lower()
+                mime = {'png': 'image/png', 'jpg': 'image/jpeg',
+                        'jpeg': 'image/jpeg', 'gif': 'image/gif',
+                        'webp': 'image/webp'}.get(ext.lstrip('.'), 'application/octet-stream')
+                with open(full_path, 'rb') as f:
+                    data = f.read()
+                self.send_response(200)
+                self.send_header('Content-type', mime)
+                self.send_header('Content-length', str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
+            else:
+                self.send_response(404)
+                self.end_headers()
+            return
+
+        # Outros arquivos estáticos
+        super().do_GET()
+
+    def log_message(self, format, *args):
+        pass  # silencia log do terminal
+
+
+def main():
+    PORT = 5000
+    os.chdir(IMAGES_BASE_PATH if os.path.isdir(IMAGES_BASE_PATH) else os.path.dirname(os.path.abspath(__file__)))
+
+    print("=" * 60)
+    print("🚀 BOOK DE DEFEITOS STRAUMANN - SERVIDOR INICIADO")
+    print("=" * 60)
+    print(f"\n✔ Acesse em: http://localhost:{PORT}")
+    print(f"✔ Ou:        http://127.0.0.1:{PORT}")
+    print(f"\n📁 Pasta de imagens: {IMAGES_BASE_PATH}")
+    print("\n📌 Para parar o servidor, pressione CTRL + C")
+    print("=" * 60)
+
+    try:
+        webbrowser.open(f'http://localhost:{PORT}')
+        print('\n🌐 Abrindo navegador automaticamente...\n')
+    except Exception:
+        print('\n⚠ Abra manualmente no navegador.\n')
+
+    server = HTTPServer(('localhost', PORT), MyHandler)
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        print('\n⛔ Servidor encerrado.')
+        server.shutdown()
+
+
+if __name__ == '__main__':
+    main()
